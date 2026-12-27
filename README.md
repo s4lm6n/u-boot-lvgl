@@ -79,18 +79,22 @@ See [license notices](LICENSES/README.md) and original per-file SPDX headers. No
 
 ### Development: native Linux kernel selector (experimental)
 
-Choose **Linux kernels** under Boot Manager. On each UFS/SCSI ext filesystem,
+Choose **Boot** under Boot Manager to open the LVGL Linux kernel selector.
+**EFI Boot** retains the original EFI boot manager/GRUB fallback. On each UFS/SCSI ext filesystem,
 the selector first reads `/boot/extlinux/extlinux.conf` (or
 `/extlinux/extlinux.conf` for a separate boot filesystem). Debian's
 `u-boot-menu` generates these files on kernel package changes. Supported
-directives are `label`, `menu label`, `default`, `menu default`,
+directives are parsed by upstream U-Boot PXE utilities (`parse_pxefile()`):
+`label`, `menu label`, `default`, `menu default`,
 `linux`/`kernel`, `initrd`, `fdt`/`devicetree`,
-`fdtdir`/`devicetreedir` and `append` (including inherited global append).
+`fdtdir`/`devicetreedir` and per-label `append`. Global append is not
+supported by this upstream parser and is rejected rather than silently ignored.
 Normal and recovery entries are separate; the configured default is placed
 first. Timeout and prompt are deliberately not used: selection is interactive.
 Paths must be absolute on the filesystem containing the config; no includes,
 variables, relative paths, overlays, multiple initrds or arbitrary commands are
-interpreted. Unsupported entries are skipped, and a broken/empty config is
+interpreted. Unsupported label fields are skipped; configs containing unsupported directives
+are rejected. A broken/empty config is
 not silently replaced by guessed boot arguments on that partition. Maximum
 config size is 64 KiB, maximum entries 48, command line at most 511 bytes.
 
@@ -109,11 +113,23 @@ on the same disk requires confirmation. A present but invalid/mismatched DTB
 or missing explicitly configured path fails rather than trying a different
 kernel's DTB. No DTB is copied or overwritten.
 
-Both AArch64 EFI zboot and gzip-wrapped EFI-stub kernels are supported; a
-non-EFI raw Image is rejected. The original **Boot** option continues to
-launch the EFI boot manager/GRUB. Actual kernel handoff requires a phone test.
+Both AArch64 EFI zboot and gzip-wrapped EFI-stub kernels retain the
+device-tested U-Boot `bootefi` handoff. The pinned upstream PXE `label_boot()`
+does not dispatch EFI PE images, so forcing that path for zboot would be a
+regression. For a non-EFI Image or Image.gz, the selector now offers an
+**experimental** confirmation-gated native boot using upstream `label_boot()`
+and `booti`. Only bounded, modern little-endian relocatable ARM64 Image
+headers are accepted; the full runtime memory footprint is reserved before
+handoff. Other image formats remain unsupported. A returned native handoff
+requests a restart; keep EFI Boot available. Native raw boot has not been
+validated on a phone.
+
+The adapter uses upstream parser/backend APIs without patching PXE core.
+Host policy tests run during CI; `lvgl_kernels test` in the U-Boot shell
+runs an additional read-only upstream parser smoke test without booting.
 
 To use Debian-generated Extlinux entries on Mobian, install `u-boot-menu` and
 run `sudo u-boot-update` if needed. Inspect `/boot/extlinux/extlinux.conf`
 before testing; its `append` and `fdtdir` paths should match the installed
 system. Keep existing GRUB and `u-boot-efi-dtb` installed while testing.
+

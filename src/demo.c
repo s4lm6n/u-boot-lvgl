@@ -135,6 +135,7 @@ struct ui_rect boot_menu_rect(int width, int height, int slot)
 struct menu_style { const char *title, *label, *icon; };
 static const struct menu_style styles[] = {
     {"Boot", "Boot", LV_SYMBOL_PLAY},
+    {"EFI Boot", "EFI Boot", LV_SYMBOL_PLAY},
     {"Enable serial console gadget", "Serial console", LV_SYMBOL_KEYBOARD},
     {"Enable USB mass storage", "USB storage", LV_SYMBOL_USB},
     {"Reset device", "Restart", LV_SYMBOL_REFRESH},
@@ -515,4 +516,5 @@ int phone_power_render(int w,int h,const char *title,const char *value,
 {
     return phone_panel(w,h,title,value,detail,progress,0,pixel,ctx);
 }
+
 

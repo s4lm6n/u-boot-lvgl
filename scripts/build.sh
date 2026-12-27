@@ -64,7 +64,9 @@ python3 "$root/scripts/enable-battery.py" "$boot"
 python3 "$root/scripts/enable-modes.py" "$boot"
 python3 "$root/scripts/enable-efi-touch.py" "$boot"
 python3 "$root/scripts/enable-phone-power.py" "$boot"
-printf '\nbootmenu_17=Linux kernels=lvgl_kernels\n' >> "$boot/board/qualcomm/qcom-phone.env"
+grep -qx 'bootmenu_0=Boot=bootefi bootmgr; pause' "$boot/board/qualcomm/qcom-phone.env"
+sed -i 's/^bootmenu_0=Boot=bootefi bootmgr; pause$/bootmenu_0=Boot=lvgl_kernels/' "$boot/board/qualcomm/qcom-phone.env"
+printf '\nbootmenu_17=EFI Boot=bootefi bootmgr; pause\n' >> "$boot/board/qualcomm/qcom-phone.env"
 printf '\nCONFIG_FS_EXT4=y\nCONFIG_LIB_UUID=y\nCONFIG_GZIP=y\n' >> "$boot/board/qualcomm/qcom-phone.config"
 cp "$work/lvgl-objects/lvgl-demo-lib.o" "$boot/cmd/lvgl-demo-lib.o"
 grep -qxF 'obj-y += lvgl-demo.o lvgl-demo-lib.o' "$boot/cmd/Makefile" ||
@@ -80,6 +82,13 @@ make -j"$(nproc)" DEVICE_TREE="$dt"
 # Validate command registration and target blob before wrapping.
 nm u-boot > "$out/symbols.txt"
 grep -q 'do_lvgl_kernels' "$out/symbols.txt"
+grep -q 'parse_pxefile' "$out/symbols.txt"
+grep -q 'label_boot' "$out/symbols.txt"
+grep -qx 'CONFIG_CMD_BOOTI=y' .config
+grep -qx 'CONFIG_PXE_UTILS=y' .config
+grep -qx 'bootmenu_0=Boot=lvgl_kernels' board/qualcomm/qcom-phone.env
+grep -qx 'bootmenu_17=EFI Boot=bootefi bootmgr; pause' board/qualcomm/qcom-phone.env
+echo "PASS: native PXE parser/backend linked, Boot and EFI Boot separated" | tee "$out/pxe-link-test.log" 
 grep -q 'do_lvgl_demo' "$out/symbols.txt"
 grep -q 'efi_set_variable_runtime' "$out/symbols.txt"
 grep -qx 'CONFIG_EFI_RT_VOLATILE_STORE=y' .config
@@ -155,4 +164,5 @@ cp "dts/upstream/src/arm64/$dt.dtb" "$out/"
 cp .config "$out/uboot-config.txt"
 printf 'U-Boot: %s\nLVGL: %s\nDevice tree: %s\n' "$uboot_ref" "$lvgl_ref" "$dt" > "$out/build-info.txt"
 (cd "$out"; sha256sum ./*.img ./*.dtb ./*.ppm > SHA256SUMS)
+
 
