@@ -1,13 +1,13 @@
-name: U-Boot LVGL EBBG phone power
+name: U-Boot LVGL - Pocophone F1 (beryllium)
 on:
   push:
-    branches: [u-boot-lvgl-phone-power]
+    branches: [main, development]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref == 'refs/heads/u-boot-lvgl-phone-power'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
