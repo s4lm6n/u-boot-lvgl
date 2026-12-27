@@ -8,6 +8,7 @@
 #include <mapmem.h>
 #include <gzip.h>
 #include <malloc.h>
+#include <asm/cache.h>
 #include <linux/libfdt.h>
 #include "lvgl-kernel-policy.h"
 
@@ -21,10 +22,12 @@
 struct lk_entry {
     struct blk_desc *disk;
     int part;
-    char version[LK_VERSION_MAX], uuid[37];
+    char version[LK_VERSION_MAX], title[LK_LABEL_MAX], uuid[37];
+    struct lk_config_entry config;
+    int from_config;
 };
 static struct lk_entry lk_entries[LK_MAX];
-static int lk_count;
+static int lk_count,lk_bad_config;
 void boot_menu_kernel_heading(const char *heading);
 
 static int lk_select(const char *heading, const char *const *titles, int count)
@@ -55,12 +58,72 @@ static int lk_size(struct blk_desc *disk,int part,int type,const char *path,loff
     return fs_size(path,size);
 }
 
+struct lk_parse_context { struct blk_desc *disk; int part; };
+
+static void lk_add_config(void *opaque,const struct lk_config_entry *cfg)
+{
+    struct lk_parse_context *ctx=opaque;
+    const char *basename=strrchr(cfg->kernel,'/');
+    loff_t size;
+    if(lk_count>=LK_MAX || !basename || !lk_version(basename+1) ||
+       strlen(cfg->args)>=CONFIG_SYS_CBSIZE ||
+       lk_size(ctx->disk,ctx->part,FS_TYPE_EXT,cfg->kernel,&size) || size<=0 ||
+       lk_size(ctx->disk,ctx->part,FS_TYPE_EXT,cfg->initrd,&size) || size<=0)
+        return;
+    struct lk_entry *item=&lk_entries[lk_count++];
+    memset(item,0,sizeof(*item));
+    item->disk=ctx->disk;item->part=ctx->part;item->from_config=1;
+    item->config=*cfg;
+    strcpy(item->version,basename+9);
+    /* Keep full kernel versions visible without the redundant distro prefix. */
+    const char *suffix=strstr(cfg->title,"(rescue target)") ? " (Recovery)" : "";
+    if(!*suffix && cfg->title[0] && !strstr(cfg->title,item->version))
+        snprintf(item->title,sizeof(item->title),"%s",cfg->title);
+    else snprintf(item->title,sizeof(item->title),"%s%s",item->version,suffix);
+}
+
+/* Return 0 only if no extlinux config exists. A broken config must not be
+ * silently bypassed with invented boot arguments for that partition. */
+static int lk_scan_config(struct blk_desc *disk,int part)
+{
+    const char *paths[]={"/boot/extlinux/extlinux.conf","/extlinux/extlinux.conf"};
+    for(int i=0;i<2;i++) {
+        loff_t size,got;
+        if(lk_fs(disk,part,FS_TYPE_EXT)) return 0;
+        if(!fs_exists(paths[i])) continue;
+        int start=lk_count;
+        char *text=NULL,default_id[64];
+        struct lk_parse_context ctx={disk,part};
+        if(lk_size(disk,part,FS_TYPE_EXT,paths[i],&size) || size<=0 ||
+           size>LK_CONF_MAX || !(text=memalign(ARCH_DMA_MINALIGN,ALIGN(size+1,ARCH_DMA_MINALIGN)))) goto bad;
+        if(lk_fs(disk,part,FS_TYPE_EXT) ||
+           fs_read(paths[i],map_to_sysmem(text),0,size,&got) ||
+           got!=size || memchr(text,0,size)) goto bad;
+        text[size]=0;
+        if(lk_parse(text,lk_add_config,&ctx,default_id)) goto bad;
+        free(text);
+        if(lk_count==start) {lk_bad_config=1;return 1;}
+        /* Default is highlighted by placing it first; do not auto-boot. */
+        for(int j=start;j<lk_count;j++)
+            if(!strcmp(lk_entries[j].config.id,default_id)) {
+                struct lk_entry tmp=lk_entries[j];
+                for(int k=j;k>start;k--) lk_entries[k]=lk_entries[k-1];
+                lk_entries[start]=tmp;break;
+            }
+        return 1;
+bad:
+        free(text);lk_count=start;lk_bad_config=1;return 1;
+    }
+    return 0;
+}
+
 static void lk_scan_part(struct blk_desc *disk,int part)
 {
     struct fs_dir_stream *d;
     struct fs_dirent *e;
     char uuid[37]={0};
     int start=lk_count;
+    if(lk_scan_config(disk,part)) return;
     if(lk_fs(disk,part,FS_TYPE_EXT)) return;
     if(ext4fs_uuid(uuid)) { fs_close(); return; }
     d=fs_opendir("/boot");
@@ -68,28 +131,33 @@ static void lk_scan_part(struct blk_desc *disk,int part)
     while(lk_count<LK_MAX && (e=fs_readdir(d))) {
         struct lk_entry *item=&lk_entries[lk_count];
         if(e->type!=FS_DT_REG || !lk_version(e->name)) continue;
+        memset(item,0,sizeof(*item));
         item->disk=disk; item->part=part;
         strcpy(item->version,e->name+8);
+        strcpy(item->title,item->version);
         strcpy(item->uuid,uuid);
+        snprintf(item->config.kernel,sizeof(item->config.kernel),"/boot/vmlinuz-%s",item->version);
+        snprintf(item->config.initrd,sizeof(item->config.initrd),"/boot/initrd.img-%s",item->version);
         lk_count++;
     }
     fs_closedir(d);
-    /* Only exact matching initrd pairs; do not combine versions. */
     for(int i=start;i<lk_count;) {
-        char path[160];
         loff_t size;
-        snprintf(path,sizeof(path),"/boot/initrd.img-%s",lk_entries[i].version);
-        if(lk_size(disk,part,FS_TYPE_EXT,path,&size) || size<=0) {
+        if(lk_size(disk,part,FS_TYPE_EXT,lk_entries[i].config.initrd,&size) || size<=0) {
             lk_entries[i]=lk_entries[--lk_count];
             continue;
         }
         i++;
     }
+    for(int i=start;i<lk_count;i++) for(int j=i+1;j<lk_count;j++)
+        if(strcmp(lk_entries[i].version,lk_entries[j].version)<0) {
+            struct lk_entry tmp=lk_entries[i];lk_entries[i]=lk_entries[j];lk_entries[j]=tmp;
+        }
 }
 
 static void lk_scan(void)
 {
-    lk_count=0;
+    lk_count=0;lk_bad_config=0;
     /* The phone exposes UFS as SCSI disks. Scan existing partitions only. */
     for(int dev=0;dev<16 && lk_count<LK_MAX;dev++) {
         struct blk_desc *disk=blk_get_devnum_by_uclass_id(UCLASS_SCSI,dev);
@@ -101,10 +169,7 @@ static void lk_scan(void)
             schedule();
         }
     }
-    for(int i=0;i<lk_count;i++) for(int j=i+1;j<lk_count;j++)
-        if(strcmp(lk_entries[i].version,lk_entries[j].version)<0) {
-            struct lk_entry tmp=lk_entries[i];lk_entries[i]=lk_entries[j];lk_entries[j]=tmp;
-        }
+
 }
 
 struct lk_buffer { phys_addr_t addr; unsigned long capacity,size; };
@@ -131,17 +196,61 @@ static int lk_load(struct blk_desc *disk,int part,int type,const char *path,
     return 0;
 }
 
-/* Exact EBBG file first, generic Beryllium only with explicit confirmation.
- * Never pick another panel's DTB, or an ambiguous ESP automatically. */
+static int lk_valid_dtb(struct lk_buffer *b,const char *panel,int generic)
+{
+    void *dt=map_sysmem(b->addr,b->size);
+    int bad=fdt_check_full(dt,b->size) ||
+        fdt_node_check_compatible(dt,0,"xiaomi,beryllium") ||
+        (!generic && fdt_node_check_compatible(dt,0,panel)) ||
+        (!fdt_node_check_compatible(dt,0,"xiaomi,beryllium-tianma") &&
+         strcmp(panel,"xiaomi,beryllium-tianma")) ||
+        (!fdt_node_check_compatible(dt,0,"xiaomi,beryllium-ebbg") &&
+         strcmp(panel,"xiaomi,beryllium-ebbg"));
+    unmap_sysmem(dt);
+    return bad ? -1 : 0;
+}
+
+/* Return 1 for missing, -1 for present but invalid/unreadable, 0 for success. */
+static int lk_try_dtb(struct lk_entry *e,const char *path,const char *panel,struct lk_buffer *b)
+{
+    if(lk_fs(e->disk,e->part,FS_TYPE_EXT)) return -1;
+    if(!fs_exists(path)) return 1;
+    if(lk_load(e->disk,e->part,FS_TYPE_EXT,path,4*LK_MIB,b)) return -1;
+    return lk_valid_dtb(b,panel,0);
+}
 static int lk_dtb(struct lk_entry *e,struct lk_buffer *b)
 {
     const char *panel="xiaomi,beryllium-ebbg";
     const char *path=LK_DTB;
+    char candidate[LK_PATH_MAX],dir[LK_PATH_MAX];
+    int r;
     if (!fdt_node_check_compatible(gd->fdt_blob,0,"xiaomi,beryllium-tianma")) {
         panel="xiaomi,beryllium-tianma";path=LK_TIANMA;
-    } else if (fdt_node_check_compatible(gd->fdt_blob,0,panel)) {
-        return -1; /* unknown panel: do not guess */
+    } else if (fdt_node_check_compatible(gd->fdt_blob,0,panel)) return -1;
+    const char *name=strrchr(path,'/')+1;
+
+    /* An explicit fdt directive is authoritative. Do not replace it silently. */
+    if(e->config.fdt[0]) return lk_try_dtb(e,e->config.fdt,panel,b);
+    if(e->config.fdtdir[0]) {
+        if(!lk_version_dtb(candidate,sizeof(candidate),e->config.fdtdir,name)) {
+            r=lk_try_dtb(e,candidate,panel,b);
+            if(r<=0) return r;
+        }
+        int n=snprintf(candidate,sizeof(candidate),"%s/%s",e->config.fdtdir,name);
+        if(n<0 || (unsigned int)n>=sizeof(candidate)) return -1;
+        r=lk_try_dtb(e,candidate,panel,b);
+        return r==0 ? 0 : -1;
     }
+    /* No FDT directive: try the selected kernel's installed DTB, not latest. */
+    const char *stems[]={"/usr/lib/linux-image-","/lib/linux-image-"};
+    for(int i=0;i<2;i++) {
+        int n=snprintf(dir,sizeof(dir),"%s%s",stems[i],e->version);
+        if(n<0 || (unsigned int)n>=sizeof(dir) || lk_version_dtb(candidate,sizeof(candidate),dir,name))
+            return -1;
+        r=lk_try_dtb(e,candidate,panel,b);
+        if(r<=0) return r;
+    }
+    /* Shared ESP DTB is only an explicit fallback when no versioned DTB exists. */
     const char *paths[]={path,LK_GENERIC};
     for(int k=0;k<2;k++) {
         int found=0;
@@ -155,21 +264,10 @@ static int lk_dtb(struct lk_entry *e,struct lk_buffer *b)
             }
         }
         if(!found) continue;
-        if(k) {
-            const char *const options[]={"Use generic Beryllium DTB","Back"};
-            if(lk_select("Confirm generic DTB",options,2)!=0) return -1;
-        }
+        const char *const options[]={k?"Use generic ESP DTB":"Use shared ESP DTB","Back"};
+        if(lk_select("Versioned DTB missing",options,2)!=0) return -1;
         if(lk_load(e->disk,found,FS_TYPE_FAT,paths[k],4*LK_MIB,b)) return -1;
-        void *dt=map_sysmem(b->addr,b->size);
-        int bad=fdt_check_full(dt,b->size) ||
-            fdt_node_check_compatible(dt,0,"xiaomi,beryllium") ||
-            (!k && fdt_node_check_compatible(dt,0,panel)) ||
-            (!fdt_node_check_compatible(dt,0,"xiaomi,beryllium-tianma") &&
-             strcmp(panel,"xiaomi,beryllium-tianma")) ||
-            (!fdt_node_check_compatible(dt,0,"xiaomi,beryllium-ebbg") &&
-             strcmp(panel,"xiaomi,beryllium-ebbg"));
-        unmap_sysmem(dt);
-        return bad ? -1 : 0;
+        return lk_valid_dtb(b,panel,k);
     }
     return -1;
 }
@@ -177,14 +275,12 @@ static int lk_dtb(struct lk_entry *e,struct lk_buffer *b)
 static void lk_boot(struct lk_entry *e,const char *args)
 {
     struct lk_buffer kernel={0},rd={0},dt={0},expanded={0};
-    char path[160];
     const char *error="Could not load kernel";
     char *old=NULL;
     const char *prior=env_get("bootargs");
     int changed=0;
     if(prior && !(old=strdup(prior))) goto out;
-    snprintf(path,sizeof(path),"/boot/vmlinuz-%s",e->version);
-    if(lk_load(e->disk,e->part,FS_TYPE_EXT,path,128*LK_MIB,&kernel)) goto out;
+    if(lk_load(e->disk,e->part,FS_TYPE_EXT,e->config.kernel,128*LK_MIB,&kernel)) goto out;
     unsigned char *p=map_sysmem(kernel.addr,kernel.size);
     int compressed=kernel.size>=18 && p[0]==0x1f && p[1]==0x8b;
     int pe=lk_efi(p,kernel.size);
@@ -204,9 +300,8 @@ static void lk_boot(struct lk_entry *e,const char *args)
     error="Kernel is not an ARM64 EFI stub; use GRUB fallback";
     if(!pe) goto out;
     error="Could not load matching initrd";
-    snprintf(path,sizeof(path),"/boot/initrd.img-%s",e->version);
-    if(lk_load(e->disk,e->part,FS_TYPE_EXT,path,192*LK_MIB,&rd)) goto out;
-    error="Missing, ambiguous or incompatible Beryllium DTB in /dtb/qcom";
+    if(lk_load(e->disk,e->part,FS_TYPE_EXT,e->config.initrd,192*LK_MIB,&rd)) goto out;
+    error="Missing, ambiguous or incompatible versioned Beryllium DTB";
     if(lk_dtb(e,&dt)) goto out;
     error="Could not set temporary boot arguments";
     if(env_set("bootargs",args)) goto out;
@@ -225,15 +320,16 @@ static int do_lvgl_kernels(struct cmd_tbl *cmdtp,int flag,int argc,char *const a
 {
     const char *titles[LK_MAX+1];
     lk_scan();
-    if(!lk_count) {lk_notice("No matching vmlinuz/initrd pairs found in /boot.");goto out;}
-    for(int i=0;i<lk_count;i++) titles[i]=lk_entries[i].version;
+    if(!lk_count) {lk_notice(lk_bad_config?"No supported entries in extlinux.conf. Check kernel/initrd/append and unsupported directives.":"No matching vmlinuz/initrd pairs found in /boot.");goto out;}
+    for(int i=0;i<lk_count;i++) titles[i]=lk_entries[i].title;
     titles[lk_count]="Back";
     for(;;) {
         int selected=lk_select("Linux kernels",titles,lk_count+1);
         if(selected<0 || selected>=lk_count) break;
         struct lk_entry *e=&lk_entries[selected];
         char args[CONFIG_SYS_CBSIZE+1];
-        snprintf(args,sizeof(args),"root=UUID=%s ro quiet splash logo.nologo",e->uuid);
+        if(e->from_config) snprintf(args,sizeof(args),"%s",e->config.args);
+        else snprintf(args,sizeof(args),"root=UUID=%s ro quiet splash logo.nologo",e->uuid);
         for(;;) {
             const char *const actions[]={"Boot kernel","Edit cmdline","Kernel details","Back"};
             int action=lk_select("Kernel options",actions,4);
@@ -241,9 +337,10 @@ static int do_lvgl_kernels(struct cmd_tbl *cmdtp,int flag,int argc,char *const a
             if(action==0) lk_boot(e,args);
             if(action==1) shell_session_ex(SHELL_NORMAL,"Edit cmdline",NULL,args,NULL);
             if(action==2) {
-                char info[CONFIG_SYS_CBSIZE+200];
-                snprintf(info,sizeof(info),"Kernel: %s\nSCSI partition: %x:%x\nArguments: %s",
-                         e->version,e->disk->devnum,e->part,args);
+                char info[CONFIG_SYS_CBSIZE+3*LK_PATH_MAX+200];
+                snprintf(info,sizeof(info),"Kernel: %s\nSource: %s, SCSI %x:%x\nInitrd: %s\nDTB: %s\nArguments: %s",
+                         e->config.kernel,e->from_config?"extlinux":"scan",e->disk->devnum,e->part,
+                         e->config.initrd,e->config.fdt[0]?e->config.fdt:e->config.fdtdir[0]?e->config.fdtdir:"auto version-specific",args);
                 lk_notice(info);
             }
         }

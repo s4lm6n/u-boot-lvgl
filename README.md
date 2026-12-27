@@ -79,20 +79,41 @@ See [license notices](LICENSES/README.md) and original per-file SPDX headers. No
 
 ### Development: native Linux kernel selector (experimental)
 
-Choose **Linux kernels** under Boot Manager. It scans the UFS/SCSI ext partitions
-for regular `/boot/vmlinuz-<version>` files paired with the exact
-`/boot/initrd.img-<version>`. No GRUB config is executed. The title is the full
-version; details display the source partition and command line. The default
-arguments are `root=UUID=<detected ext4 filesystem UUID> ro quiet splash logo.nologo`.
-Edit cmdline uses the existing touchscreen keyboard and is temporary for the
-selected entry. Enter applies; Back cancels. No environment is saved.
+Choose **Linux kernels** under Boot Manager. On each UFS/SCSI ext filesystem,
+the selector first reads `/boot/extlinux/extlinux.conf` (or
+`/extlinux/extlinux.conf` for a separate boot filesystem). Debian's
+`u-boot-menu` generates these files on kernel package changes. Supported
+directives are `label`, `menu label`, `default`, `menu default`,
+`linux`/`kernel`, `initrd`, `fdt`/`devicetree`,
+`fdtdir`/`devicetreedir` and `append` (including inherited global append).
+Normal and recovery entries are separate; the configured default is placed
+first. Timeout and prompt are deliberately not used: selection is interactive.
+Paths must be absolute on the filesystem containing the config; no includes,
+variables, relative paths, overlays, multiple initrds or arbitrary commands are
+interpreted. Unsupported entries are skipped, and a broken/empty config is
+not silently replaced by guessed boot arguments on that partition. Maximum
+config size is 64 KiB, maximum entries 48, command line at most 511 bytes.
 
-The FAT partition on the same SCSI disk is searched for the running panel's
-`/dtb/qcom/sdm845-xiaomi-beryllium-{ebbg,tianma}.dtb`; the FDT must be valid
-and compatible with Xiaomi Beryllium and the selected panel. A generic Beryllium
-DTB requires confirmation, and an ambiguous DTB is rejected. This is not a
-per-kernel DTB version selector; the shared ESP DTB must be compatible with
-the chosen kernel. Both AArch64 EFI zboot and gzip-wrapped EFI-stub kernels are
-supported; a non-EFI raw Image is rejected. The original **Boot** option
-continues to launch the EFI boot manager/GRUB. Hardware handoff still requires
-a phone test. This feature never writes the root filesystem or ESP.
+Without an extlinux config, the existing read-only scan matches
+`/boot/vmlinuz-<version>` and `/boot/initrd.img-<version>` on the same
+filesystem, with `root=UUID=<detected ext4 UUID> ro quiet splash logo.nologo`.
+Edit cmdline uses the existing touchscreen keyboard; Enter applies and Back
+cancels. Changes are temporary, not written to config files or saved environment.
+
+DTB selection follows an explicit `fdt` file or `fdtdir` directory, using the
+running Beryllium EBBG/Tianma panel identity. With no FDT directive, it tries
+`/usr/lib/linux-image-<version>/qcom/` and
+`/lib/linux-image-<version>/qcom/` for the selected kernel. For a missing
+versioned DTB only, fallback to a shared `/dtb/qcom/` DTB on the FAT partition
+on the same disk requires confirmation. A present but invalid/mismatched DTB
+or missing explicitly configured path fails rather than trying a different
+kernel's DTB. No DTB is copied or overwritten.
+
+Both AArch64 EFI zboot and gzip-wrapped EFI-stub kernels are supported; a
+non-EFI raw Image is rejected. The original **Boot** option continues to
+launch the EFI boot manager/GRUB. Actual kernel handoff requires a phone test.
+
+To use Debian-generated Extlinux entries on Mobian, install `u-boot-menu` and
+run `sudo u-boot-update` if needed. Inspect `/boot/extlinux/extlinux.conf`
+before testing; its `append` and `fdtdir` paths should match the installed
+system. Keep existing GRUB and `u-boot-efi-dtb` installed while testing.
