@@ -75,3 +75,24 @@ If temporary boot is unsupported or fails, stop and use the known working boot p
 - [Original project history](https://github.com/s4lm6n/kernel-build/tree/u-boot-lvgl-phone-power), [previous README](docs/PROJECT-HISTORY.md), [EFI touch notes](EFI-TOUCH.md), [phone power notes](PHONE-POWER.md).
 
 See [license notices](LICENSES/README.md) and original per-file SPDX headers. No upstream ownership or endorsement is implied.
+
+
+### Development: native Linux kernel selector (experimental)
+
+Choose **Linux kernels** under Boot Manager. It scans the UFS/SCSI ext partitions
+for regular `/boot/vmlinuz-<version>` files paired with the exact
+`/boot/initrd.img-<version>`. No GRUB config is executed. The title is the full
+version; details display the source partition and command line. The default
+arguments are `root=UUID=<detected ext4 filesystem UUID> ro quiet splash logo.nologo`.
+Edit cmdline uses the existing touchscreen keyboard and is temporary for the
+selected entry. Enter applies; Back cancels. No environment is saved.
+
+The FAT partition on the same SCSI disk is searched for the running panel's
+`/dtb/qcom/sdm845-xiaomi-beryllium-{ebbg,tianma}.dtb`; the FDT must be valid
+and compatible with Xiaomi Beryllium and the selected panel. A generic Beryllium
+DTB requires confirmation, and an ambiguous DTB is rejected. This is not a
+per-kernel DTB version selector; the shared ESP DTB must be compatible with
+the chosen kernel. Both AArch64 EFI zboot and gzip-wrapped EFI-stub kernels are
+supported; a non-EFI raw Image is rejected. The original **Boot** option
+continues to launch the EFI boot manager/GRUB. Hardware handoff still requires
+a phone test. This feature never writes the root filesystem or ESP.

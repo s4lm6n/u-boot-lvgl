@@ -215,6 +215,9 @@ static void menu_card_active(int slot, int active)
     lv_obj_set_style_text_color(menu_labels[slot], lv_color_hex(active?0x000000:0xf5f5f5), 0);
 }
 
+static const char *kernel_heading;
+void boot_menu_kernel_heading(const char *heading) { kernel_heading=heading; }
+
 int boot_menu_live(int width, int height, const char *const *titles,
                      int count, int selected, const char *touch_hint, const char *battery, demo_pixel_fn pixel, void *ctx)
 {
@@ -266,7 +269,7 @@ int boot_menu_live(int width, int height, const char *const *titles,
     const lv_font_t *body = width >= 800 ? &lv_font_montserrat_32 : &lv_font_montserrat_14;
     const lv_font_t *heading = width >= 800 ? &lv_font_montserrat_48 : &lv_font_montserrat_32;
     const lv_font_t *small = width >= 800 ? &lv_font_montserrat_32 : &lv_font_montserrat_14;
-    lv_obj_t *title = menu_label(screen, LV_SYMBOL_SETTINGS "  Boot Manager", heading, 0xf5f5f5, width - 32);
+    lv_obj_t *title = menu_label(screen, kernel_heading ? kernel_heading : LV_SYMBOL_SETTINGS "  Boot Manager", heading, 0xf5f5f5, width - 32);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, width / 24, height * 10 / 100);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_t *page = menu_label(screen, "Poco F1  |  U-Boot", small, 0xbdbdbd, width - 32);
@@ -302,9 +305,13 @@ int boot_menu_live(int width, int height, const char *const *titles,
         lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_t *icon = menu_label(card, style ? style->icon : LV_SYMBOL_FILE, heading, fg, 0);
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, r.w / 12, 0);
-        lv_obj_t *label = menu_label(card, style ? style->label : titles[index], body, fg, r.w * 65 / 100);
+        lv_obj_t *label = menu_label(card, kernel_heading ? titles[index] : style ? style->label : titles[index], body, fg, kernel_heading ? r.w * 90 / 100 : r.w * 65 / 100);
+        if(kernel_heading) {
+            lv_obj_add_flag(icon,LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_long_mode(label,LV_LABEL_LONG_WRAP);
+        }
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
-        lv_obj_align(label, LV_ALIGN_LEFT_MID, r.w * 30 / 100, 0);
+        lv_obj_align(label, LV_ALIGN_LEFT_MID, r.w * (kernel_heading ? 5 : 30) / 100, 0);
         menu_cards[slot]=card;menu_icons[slot]=icon;menu_labels[slot]=label;
     }
     lv_obj_t *footer = menu_label(screen, touch_hint ? touch_hint : "Volume: Move   Power: Select", small,
@@ -508,3 +515,4 @@ int phone_power_render(int w,int h,const char *title,const char *value,
 {
     return phone_panel(w,h,title,value,detail,progress,0,pixel,ctx);
 }
+

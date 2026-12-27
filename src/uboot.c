@@ -216,13 +216,13 @@ fail:
 }
 
 /* Negative return requests the original ANSI menu.  count includes Exit. */
-int lvgl_bootmenu_select(struct bootmenu_data *menu, const char *const *titles)
+static int lvgl_choose(struct bootmenu_data *menu, const char *const *titles, int native)
 {
     struct udevice *dev;
     struct video_priv *priv;
     struct cli_ch_state cch;
     int selected = menu->active;
-    int count = menu->count + 1; /* additional Text menu entry */
+    int count = menu->count + !native; /* main menu adds Text menu */
     int ret = -1;
     struct boot_touch_state touch_state = {0};
     struct udevice *touch;
@@ -284,7 +284,7 @@ int lvgl_bootmenu_select(struct bootmenu_data *menu, const char *const *titles)
                 goto out;
             }
             if (key == BKEY_QUIT) {
-                ret = menu->count - 1; /* existing Exit/Quit semantics */
+                ret = native ? -1 : menu->count - 1;
                 goto out;
             }
             if (key != BKEY_UP && key != BKEY_DOWN) {
@@ -304,6 +304,11 @@ out:
     boot_menu_end();
     video_clear(dev);
     return ret;
+}
+
+int lvgl_bootmenu_select(struct bootmenu_data *menu, const char *const *titles)
+{
+    return lvgl_choose(menu,titles,0);
 }
 
 /* Read-only touch report test; no boot action is dispatched. */
@@ -589,7 +594,7 @@ U_BOOT_CMD(fetch,1,1,do_lvgl_fetch,"Show board and firmware summary","");
 
 /* All blocking USB operations keep native commands and cleanup paths.
  * The touchscreen endpoint only supplies a confirmed Ctrl-C/keypress. */
-static int shell_session(enum shell_mode mode,const char *title,const char *command)
+static int shell_session_ex(enum shell_mode mode,const char *title,const char *command, char *edit, const char *notice)
 {
     char hint[64];
     char line[CONFIG_SYS_CBSIZE+1];
@@ -625,11 +630,22 @@ static int shell_session(enum shell_mode mode,const char *title,const char *comm
     bootretry_dont_retry();
     prev_ctrlc=disable_ctrlc(0);
     clear_ctrlc();
-    if(mode==SHELL_NORMAL || mode==SHELL_SERIAL)
+    if(edit || notice) printf("%s\n",notice ? notice : "Edit boot arguments. Enter: apply; Back: cancel.");
+    else if(mode==SHELL_NORMAL || mode==SHELL_SERIAL)
         do_lvgl_fetch(NULL,0,0,NULL);
     else printf("%s\n",title);
     shell_refresh(1);
-    if(command) {
+    if(edit) {
+        snprintf(line,sizeof(line),"%s",edit);
+        int n=cli_readline_into_buffer("args> ",line,0);
+        if(shell_leave || n<0) ret=CMD_RET_FAILURE;
+        else strcpy(edit,line);
+    } else if(notice) {
+        while(!shell_leave) {
+            if(tstc()) { getchar(); break; }
+            schedule(); mdelay(10);
+        }
+    } else if(command) {
         ret=run_command(command,0);
         /* USB modes return once the native gadget command has cleaned up.
          * Diagnostics keep the log on screen until a key or Back. */
@@ -668,6 +684,7 @@ static int shell_session(enum shell_mode mode,const char *title,const char *comm
     shell_back_pending=1;
     return ret;
 text_fallback:
+    if(edit || notice) { if(notice) puts(notice); return CMD_RET_FAILURE; }
     puts("LVGL session unavailable; using native console\n");
     if(command) {
         prev_ctrlc=disable_ctrlc(0);
@@ -688,6 +705,11 @@ text_fallback:
     env_set("bootretry","-1");
     bootretry_dont_retry();
     return CMD_RET_SUCCESS;
+}
+
+static int shell_session(enum shell_mode mode,const char *title,const char *command)
+{
+    return shell_session_ex(mode,title,command,NULL,NULL);
 }
 
 static int do_lvgl_shell(struct cmd_tbl *cmdtp,int flag,int argc,char *const argv[])
@@ -724,3 +746,6 @@ static int do_lvgl_mode(struct cmd_tbl *cmdtp,int flag,int argc,char *const argv
 }
 U_BOOT_CMD(lvgl_mode,2,0,do_lvgl_mode,"Open a managed boot-manager mode",
            "serial|fastboot|ums|clocks|env|board|args|touch|display");
+
+
+#include "lvgl-kernel-selector.inc"

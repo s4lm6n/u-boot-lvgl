@@ -20,6 +20,8 @@ fetch https://github.com/lvgl/lvgl.git "$lvgl_ref" "$work/lvgl"
 boot="$work/u-boot"
 lvgl="$work/lvgl"
 bash "$root/scripts/compile-lvgl.sh" "$lvgl" "$work/lvgl-objects"
+gcc -Wall -Wextra -Werror "$root/tests/kernel-policy.c" -o "$work/kernel-policy-test"
+"$work/kernel-policy-test" | tee "$out/kernel-policy-test.log"
 gcc -no-pie -o "$work/render-test" "$root/tests/render.c" "$work/lvgl-objects/lvgl-demo-lib.o"
 timeout 30 "$work/render-test" "$out/lvgl-demo.ppm" | tee "$out/render-test.log"
 gcc -no-pie -o "$work/menu-test" "$root/tests/menu.c" "$work/lvgl-objects/lvgl-demo-lib.o"
@@ -48,6 +50,8 @@ PY
 
 cp "$root/src/phone-power.inc" "$boot/cmd/lvgl-phone-power.inc"
 cp "$root/src/power-state.h" "$boot/cmd/lvgl-power-state.h"
+cp "$root/src/kernel-selector.inc" "$boot/cmd/lvgl-kernel-selector.inc"
+cp "$root/src/kernel-policy.h" "$boot/cmd/lvgl-kernel-policy.h"
 cp "$root/src/uboot.c" "$boot/cmd/lvgl-demo.c"
 cp "$root/src/touch.h" "$boot/cmd/lvgl-touch.h"
 cp "$root/src/demo.h" "$boot/cmd/lvgl-demo.h"
@@ -60,6 +64,8 @@ python3 "$root/scripts/enable-battery.py" "$boot"
 python3 "$root/scripts/enable-modes.py" "$boot"
 python3 "$root/scripts/enable-efi-touch.py" "$boot"
 python3 "$root/scripts/enable-phone-power.py" "$boot"
+printf '\nbootmenu_17=Linux kernels=lvgl_kernels\n' >> "$boot/board/qualcomm/qcom-phone.env"
+printf '\nCONFIG_FS_EXT4=y\nCONFIG_LIB_UUID=y\nCONFIG_GZIP=y\n' >> "$boot/board/qualcomm/qcom-phone.config"
 cp "$work/lvgl-objects/lvgl-demo-lib.o" "$boot/cmd/lvgl-demo-lib.o"
 grep -qxF 'obj-y += lvgl-demo.o lvgl-demo-lib.o' "$boot/cmd/Makefile" ||
     printf '\nobj-y += lvgl-demo.o lvgl-demo-lib.o\n' >> "$boot/cmd/Makefile"
@@ -73,6 +79,7 @@ done
 make -j"$(nproc)" DEVICE_TREE="$dt"
 # Validate command registration and target blob before wrapping.
 nm u-boot > "$out/symbols.txt"
+grep -q 'do_lvgl_kernels' "$out/symbols.txt"
 grep -q 'do_lvgl_demo' "$out/symbols.txt"
 grep -q 'efi_set_variable_runtime' "$out/symbols.txt"
 grep -qx 'CONFIG_EFI_RT_VOLATILE_STORE=y' .config
@@ -148,3 +155,4 @@ cp "dts/upstream/src/arm64/$dt.dtb" "$out/"
 cp .config "$out/uboot-config.txt"
 printf 'U-Boot: %s\nLVGL: %s\nDevice tree: %s\n' "$uboot_ref" "$lvgl_ref" "$dt" > "$out/build-info.txt"
 (cd "$out"; sha256sum ./*.img ./*.dtb ./*.ppm > SHA256SUMS)
+
