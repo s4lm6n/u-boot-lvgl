@@ -16,10 +16,6 @@ replace('touch = ft8719_open(touch_hint, sizeof(touch_hint));\n    battery_read(
 replace('battery_read(next_battery,sizeof(next_battery));','phone_status(next_battery,sizeof(next_battery));')
 replace('get_timer(last_battery)>=5000','get_timer(last_battery)>=1000')
 replace('key=bootmenu_conv_key(ch);','''key=bootmenu_conv_key(ch);
-            if(phone_charge_filter(ch!=0)) {
-                cli_ch_init(&cch);
-                key=BKEY_NONE;
-            }
             if(key!=BKEY_NONE)last_activity=get_timer(0);
             if(get_timer(last_activity)>=10000 &&
                (!env_get("lvgl_sleep") || strcmp(env_get("lvgl_sleep"),"off"))) {
@@ -34,8 +30,7 @@ p.write_text(s)
 p=root/'board/qualcomm/qcom-phone.env'
 s=p.read_text()
 assert s.count('preboot=scsi scan')==1
-s=s.replace('preboot=scsi scan','preboot=scsi scan; lvgl_charge auto')
-s+='\nbootmenu_13=Screen sleep=lvgl_sleep\nbootmenu_14=Charging monitor=lvgl_charge\nbootmenu_15=Brightness=lvgl_brightness\nbootmenu_16=USB boot=lvgl_usbboot\n'
+s+='\nbootmenu_13=Screen sleep=lvgl_sleep\nbootmenu_14=Brightness=lvgl_brightness\nbootmenu_15=USB boot=lvgl_usbboot\n'
 p.write_text(s)
 p=root/'drivers/spmi/spmi-msm.c'
 s=p.read_text()

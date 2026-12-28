@@ -1,13 +1,13 @@
 name: U-Boot LVGL - Pocophone F1 (beryllium)
 on:
   push:
-    branches: [main, development]
+    branches: [lite]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/lite'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -21,6 +21,6 @@ jobs:
       - name: Upload EBBG test image and render evidence
         uses: actions/upload-artifact@v4
         with:
-          name: u-boot-beryllium-ebbg-lvgl-phone-power-experimental
+          name: u-boot-beryllium-ebbg-lvgl-lite-experimental
           path: output/
           if-no-files-found: error
