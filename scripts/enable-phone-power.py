@@ -35,7 +35,7 @@ p=root/'board/qualcomm/qcom-phone.env'
 s=p.read_text()
 assert s.count('preboot=scsi scan')==1
 s=s.replace('preboot=scsi scan','preboot=scsi scan; lvgl_charge auto')
-s+='\nbootmenu_13=Screen sleep=lvgl_sleep\nbootmenu_14=Charging monitor=lvgl_charge\nbootmenu_15=Brightness=lvgl_brightness\nbootmenu_16=USB boot=lvgl_usbboot\n'
+s+='\nbootmenu_13=Screen sleep=lvgl_sleep\nbootmenu_14=Charging monitor=lvgl_charge\nbootmenu_15=Brightness=lvgl_brightness\n'
 p.write_text(s)
 p=root/'drivers/spmi/spmi-msm.c'
 s=p.read_text()

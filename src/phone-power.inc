@@ -548,20 +548,3 @@ static int do_phone_charge(struct cmd_tbl *cmdtp,int flag,int argc,char *const a
     return 0;
 }
 U_BOOT_CMD(lvgl_charge,2,0,do_phone_charge,"Read-only charging monitor","[auto|info]");
-static int do_phone_usbboot(struct cmd_tbl *cmdtp,int flag,int argc,char *const argv[])
-{
-    /* Only the separate immutable host-mode DT build can enumerate host. */
-    ofnode node=ofnode_path("/soc@0/usb@a6f8800/usb@a600000");
-    const char *mode=ofnode_valid(node)?ofnode_read_string(node,"dr_mode"):NULL;
-    shell_back_pending=1;
-    if(!mode || strcmp(mode,"host")){
-        puts("USB host needs the separate host-mode image and compatible externally powered OTG hub.\n");
-        return CMD_RET_FAILURE;
-    }
-    int ret=run_command("usb start",0);
-    if(!ret)ret=run_command("bootflow scan -lb usb",0);
-    run_command("usb stop",0);
-    shell_back_pending=1;
-    return ret?CMD_RET_FAILURE:0;
-}
-U_BOOT_CMD(lvgl_usbboot,1,0,do_phone_usbboot,"Boot USB storage in host-mode test image","");

@@ -20,8 +20,6 @@ fetch https://github.com/lvgl/lvgl.git "$lvgl_ref" "$work/lvgl"
 boot="$work/u-boot"
 lvgl="$work/lvgl"
 bash "$root/scripts/compile-lvgl.sh" "$lvgl" "$work/lvgl-objects"
-gcc -Wall -Wextra -Werror "$root/tests/kernel-policy.c" -o "$work/kernel-policy-test"
-"$work/kernel-policy-test" | tee "$out/kernel-policy-test.log"
 gcc -no-pie -o "$work/render-test" "$root/tests/render.c" "$work/lvgl-objects/lvgl-demo-lib.o"
 timeout 30 "$work/render-test" "$out/lvgl-demo.ppm" | tee "$out/render-test.log"
 gcc -no-pie -o "$work/menu-test" "$root/tests/menu.c" "$work/lvgl-objects/lvgl-demo-lib.o"
@@ -50,8 +48,6 @@ PY
 
 cp "$root/src/phone-power.inc" "$boot/cmd/lvgl-phone-power.inc"
 cp "$root/src/power-state.h" "$boot/cmd/lvgl-power-state.h"
-cp "$root/src/kernel-selector.inc" "$boot/cmd/lvgl-kernel-selector.inc"
-cp "$root/src/kernel-policy.h" "$boot/cmd/lvgl-kernel-policy.h"
 cp "$root/src/uboot.c" "$boot/cmd/lvgl-demo.c"
 cp "$root/src/touch.h" "$boot/cmd/lvgl-touch.h"
 cp "$root/src/demo.h" "$boot/cmd/lvgl-demo.h"
@@ -65,30 +61,27 @@ python3 "$root/scripts/enable-modes.py" "$boot"
 python3 "$root/scripts/enable-efi-touch.py" "$boot"
 python3 "$root/scripts/enable-phone-power.py" "$boot"
 grep -qx 'bootmenu_0=Boot=bootefi bootmgr; pause' "$boot/board/qualcomm/qcom-phone.env"
-sed -i 's/^bootmenu_0=Boot=bootefi bootmgr; pause$/bootmenu_0=Boot=lvgl_kernels/' "$boot/board/qualcomm/qcom-phone.env"
-printf '\nbootmenu_17=EFI Boot=bootefi bootmgr; pause\n' >> "$boot/board/qualcomm/qcom-phone.env"
-printf '\nCONFIG_FS_EXT4=y\nCONFIG_LIB_UUID=y\nCONFIG_GZIP=y\n' >> "$boot/board/qualcomm/qcom-phone.config"
 cp "$work/lvgl-objects/lvgl-demo-lib.o" "$boot/cmd/lvgl-demo-lib.o"
 grep -qxF 'obj-y += lvgl-demo.o lvgl-demo-lib.o' "$boot/cmd/Makefile" ||
     printf '\nobj-y += lvgl-demo.o lvgl-demo-lib.o\n' >> "$boot/cmd/Makefile"
 # Preserve QcomLT runtime EFI variable writes (RAM store; persistence requires OS sync).
-printf '\nCONFIG_FS_FAT=y\nCONFIG_FAT_WRITE=y\nCONFIG_EFI_VARIABLE_FILE_STORE=y\nCONFIG_EFI_RT_VOLATILE_STORE=y\nCONFIG_VIDEO_DAMAGE=y\nCONFIG_CMD_UFETCH=y\nCONFIG_USB_KEYBOARD=y\nCONFIG_USB_STORAGE=y\n' >> "$boot/board/qualcomm/qcom-phone.config"
+printf '\nCONFIG_FS_FAT=y\nCONFIG_FAT_WRITE=y\nCONFIG_EFI_VARIABLE_FILE_STORE=y\nCONFIG_EFI_RT_VOLATILE_STORE=y\nCONFIG_VIDEO_DAMAGE=y\nCONFIG_CMD_UFETCH=y\n' >> "$boot/board/qualcomm/qcom-phone.config"
 cd "$boot"
 make qcom_defconfig qcom-phone.config
-for option in BUTTON_GPIO BUTTON_QCOM_PMIC BUTTON_REMAP_PHONE_KEYS BUTTON_KEYBOARD QCOM_PMIC_GPIO CMD_BUTTON DM_I2C_GPIO CONSOLE_MUX CMDLINE_EDITING AUTO_COMPLETE EFI_VARIABLE_FILE_STORE EFI_RT_VOLATILE_STORE VIDEO_DAMAGE CMD_UFETCH USB_KEYBOARD USB_STORAGE; do
+for option in BUTTON_GPIO BUTTON_QCOM_PMIC BUTTON_REMAP_PHONE_KEYS BUTTON_KEYBOARD QCOM_PMIC_GPIO CMD_BUTTON DM_I2C_GPIO CONSOLE_MUX CMDLINE_EDITING AUTO_COMPLETE EFI_VARIABLE_FILE_STORE EFI_RT_VOLATILE_STORE VIDEO_DAMAGE CMD_UFETCH; do
     grep -qx "CONFIG_${option}=y" .config
 done
 make -j"$(nproc)" DEVICE_TREE="$dt"
 # Validate command registration and target blob before wrapping.
 nm u-boot > "$out/symbols.txt"
-grep -q 'do_lvgl_kernels' "$out/symbols.txt"
-grep -q 'parse_pxefile' "$out/symbols.txt"
-grep -q 'label_boot' "$out/symbols.txt"
-grep -qx 'CONFIG_CMD_BOOTI=y' .config
-grep -qx 'CONFIG_PXE_UTILS=y' .config
-grep -qx 'bootmenu_0=Boot=lvgl_kernels' board/qualcomm/qcom-phone.env
-grep -qx 'bootmenu_17=EFI Boot=bootefi bootmgr; pause' board/qualcomm/qcom-phone.env
-echo "PASS: native PXE parser/backend linked, Boot and EFI Boot separated" | tee "$out/pxe-link-test.log" 
+grep -qx 'bootmenu_0=Boot=bootefi bootmgr; pause' board/qualcomm/qcom-phone.env
+grep -qx 'preboot=scsi scan; lvgl_charge auto' board/qualcomm/qcom-phone.env
+grep -qx 'bootmenu_14=Charging monitor=lvgl_charge' board/qualcomm/qcom-phone.env
+if grep -E 'lvgl_usbboot|lvgl_kernels' board/qualcomm/qcom-phone.env || grep -E 'do_phone_usbboot|do_lvgl_kernels' "$out/symbols.txt"; then
+    echo "Unexpected custom USB boot or kernel selector"
+    exit 1
+fi
+echo "PASS: EFI Boot and offline charging without custom kernel selector or USB boot" | tee "$out/charging-variant-test.log"
 grep -q 'do_lvgl_demo' "$out/symbols.txt"
 grep -q 'efi_set_variable_runtime' "$out/symbols.txt"
 grep -qx 'CONFIG_EFI_RT_VOLATILE_STORE=y' .config
@@ -119,7 +112,7 @@ read -r phandle pin flags <<< "$(fdtget -t u "$dtb" /touch-i2c scl-gpios)"
 grep -q i2c_gpio_xfer "$out/symbols.txt"
 [[ $(fdtget -t s "dts/upstream/src/arm64/$dt.dtb" "$touch_node" compatible) == "focaltech,ft8719 i2c-chip" ]]
 [[ $(fdtget -t x "dts/upstream/src/arm64/$dt.dtb" "$touch_node" reg) == 38 ]]
-for symbol in do_phone_sleep do_phone_charge do_phone_usbboot do_phone_brightness do_phone_rtc phone_power_render; do
+for symbol in do_phone_sleep do_phone_charge do_phone_brightness do_phone_rtc phone_power_render; do
     grep -q "$symbol" "$out/symbols.txt"
 done
 grep -qx 'bootcmd=run menucmd' board/qualcomm/qcom-phone.env
@@ -144,18 +137,12 @@ grep -q 'qcom_gpio_set_flags' "$out/symbols.txt"
 echo "PASS: Volume Up GPIO binding, pull-up flag, keycode and linked drivers" | tee "$out/volume-up-test.log"
 gzip -n -c u-boot-nodtb.bin > "$work/u-boot-nodtb.bin.gz"
 cat "$work/u-boot-nodtb.bin.gz" "dts/upstream/src/arm64/$dt.dtb" > "$work/u-boot-dtb"
-image="$out/u-boot-xiaomi-beryllium-ebbg-lvgl-phone-power-EXPERIMENTAL.img"
+image="$out/u-boot-xiaomi-beryllium-ebbg-lvgl-charging-EXPERIMENTAL.img"
 python3 "$root/scripts/pack_boot.py" "$work/u-boot-dtb" "$image" | tee "$out/image-test.log"
-# Alternate host-only DT, no new VBUS sourcing or charger writes.
+# Keep upstream peripheral role; no alternate host-mode DT or boot image.
 usbnode=/soc@0/usb@a6f8800/usb@a600000
 [[ $(fdtget -t s "$dtb" "$usbnode" dr_mode) == peripheral ]]
-hostdt="$out/beryllium-ebbg-usb-host.dtb"
-cp "$dtb" "$hostdt"
-fdtput -t s "$hostdt" "$usbnode" dr_mode host
-[[ $(fdtget -t s "$hostdt" "$usbnode" dr_mode) == host ]]
-cat "$work/u-boot-nodtb.bin.gz" "$hostdt" > "$work/u-boot-host-dtb"
-python3 "$root/scripts/pack_boot.py" "$work/u-boot-host-dtb" "$out/u-boot-xiaomi-beryllium-ebbg-lvgl-usb-host-EXPERIMENTAL.img" | tee "$out/host-image-test.log"
-echo "PASS: USB host alternate DT; peripheral image remains default" | tee "$out/usb-role-test.log"
+echo "PASS: peripheral-only image" | tee "$out/usb-role-test.log"
 cp -r "$boot/Licenses" "$out/U-Boot-Licenses"
 cp "$lvgl/LICENCE.txt" "$out/LVGL-LICENCE.txt"
 cp "$root/LICENSES/README.md" "$out/License-notices.md"

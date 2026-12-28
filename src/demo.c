@@ -135,7 +135,6 @@ struct ui_rect boot_menu_rect(int width, int height, int slot)
 struct menu_style { const char *title, *label, *icon; };
 static const struct menu_style styles[] = {
     {"Boot", "Boot", LV_SYMBOL_PLAY},
-    {"EFI Boot", "EFI Boot", LV_SYMBOL_PLAY},
     {"Enable serial console gadget", "Serial console", LV_SYMBOL_KEYBOARD},
     {"Enable USB mass storage", "USB storage", LV_SYMBOL_USB},
     {"Reset device", "Restart", LV_SYMBOL_REFRESH},
@@ -152,7 +151,6 @@ static const struct menu_style styles[] = {
     {"Screen sleep", "Screen sleep", LV_SYMBOL_POWER},
     {"Charging monitor", "Charging monitor", LV_SYMBOL_CHARGE},
     {"Brightness", "Brightness", LV_SYMBOL_SETTINGS},
-    {"USB boot", "USB boot", LV_SYMBOL_USB},
     {"Text menu", "Text menu", LV_SYMBOL_LIST},
 };
 

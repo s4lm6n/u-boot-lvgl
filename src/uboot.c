@@ -748,4 +748,3 @@ U_BOOT_CMD(lvgl_mode,2,0,do_lvgl_mode,"Open a managed boot-manager mode",
            "serial|fastboot|ums|clocks|env|board|args|touch|display");
 
 
-#include "lvgl-kernel-selector.inc"
