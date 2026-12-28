@@ -1,77 +1,12 @@
-# U-Boot LVGL — Pocophone F1 (beryllium)
+# Poco F1 GRUB theme backup
 
-![ARM64 build](https://github.com/s4lm6n/u-boot-lvgl/actions/workflows/u-boot-build.yml/badge.svg?branch=main)
+AMOLED Noir, 1080 × 2246 portrait.
 
-An experimental touchscreen-enabled U-Boot boot manager for the Xiaomi Pocophone F1 (Poco F1), codename **beryllium**, Qualcomm Snapdragon 845 (SDM845). Target: EBBG display, 1080 × 2246, FT8719 touchscreen.
+- `poco-lvgl-grub.zip`: original LVGL-style GRUB theme, source assets, DejaVu fonts and license, install/uninstall scripts.
+- `amoled-noir-grub.zip`: black and white palette update, assets and apply script for the installed theme.
 
-This independent build/overlay repository preserves the device-tested [Build #24](https://github.com/s4lm6n/kernel-build/actions/runs/52081637064) source and commit history. It downloads pinned upstream U-Boot and LVGL, applies the project integration scripts, and packages an Android boot image. It is not a full vendored U-Boot source tree.
+Both archives are the original saved packages, unchanged. Verify them with `sha256sum -c SHA256SUMS`.
 
-## Features
+For a fresh installation, extract the original archive and follow its README first. Then extract the AMOLED Noir update and follow its README. The palette update preserves an existing theme's fonts and layout. Keep your working boot method and backups available.
 
-- AMOLED Noir graphical boot manager, native boot entries, and text menu fallback.
-- FT8719 touch, volume/power navigation, native U-Boot shell with on-screen keyboard, scrollback and firmware information.
-- USB serial console, fastboot, mass storage, EFI touch bridge and display/touch diagnostics.
-- Battery percentage, charging indicator, voltage, temperature and signed net battery current.
-- Offline charging auto-detection on tested Beryllium hardware; hold Power and release to return to the menu without launching GRUB.
-- Centered IST clock with explicit RTC offset persistence, 10-second screen blanking and double-tap wake.
-- Software brightness submenu and separate experimental USB host-mode artifact.
-
-## Build and download
-
-Open [Actions](https://github.com/s4lm6n/u-boot-lvgl/actions/workflows/u-boot-build.yml), select a successful run on `main`, and download the EBBG artifact. It includes images, DTBs, configuration, SHA256 checksums, license notices and test/render evidence. The normal image is the peripheral-mode image, not the optional host-only image.
-
-The standalone workflow uses Ubuntu 24.04 ARM64, and runs on pushes to `main` and `development`, or manual dispatch on those branches. To reproduce locally on a separate ARM64 Linux build machine, install the dependencies listed in the workflow and run:
-
-```sh
-bash scripts/build.sh
-```
-
-No build on the phone is required.
-
-## Temporary device test (not flashing)
-
-Only for an already-unlocked Pocophone F1 (beryllium) with a compatible panel and a known working recovery route. Keep your current boot image and backups available. Do not unlock, erase or flash partitions for this test. Extract the artifact and check it:
-
-```sh
-sha256sum -c SHA256SUMS
-```
-
-From a separate computer with Android platform-tools, put the phone in its bootloader fastboot mode and check:
-
-```sh
-fastboot devices
-fastboot getvar product
-```
-
-Confirm the product is beryllium. If the bootloader supports temporary boot, use the normal image:
-
-```sh
-fastboot boot u-boot-xiaomi-beryllium-ebbg-lvgl-phone-power-EXPERIMENTAL.img
-```
-
-If temporary boot is unsupported or fails, stop and use the known working boot path. **Do not substitute a flash command.** No host or device changes are performed by the GitHub workflow.
-
-## Known limitations
-
-- Tested on one Beryllium EBBG/FT8719 configuration; other panel/touch combinations are not verified.
-- Offline charging uses observed device-specific PON signatures, not a universal Qualcomm policy. Charging is monitored with existing firmware regulation; no charger safety settings are changed. Net current can be low; a power-saving charge mode is not implemented.
-- Brightness is software-only, not real WLED brightness regulation. Hardware backlight off/wake and actual charging behavior require device verification.
-- RTC may require explicit valid UTC offset calibration; read [phone power notes](PHONE-POWER.md). EFI runtime variables are RAM-backed until OS sync.
-- USB host-only image is experimental; does not implement dynamic USB-C role or VBUS sourcing. Use a compatible powered OTG arrangement with no backfeed. Do not use host image for normal gadget/fastboot.
-- CI tests software, DT and packaging, not physical hardware. This is experimental firmware; the newest standalone build has not automatically been tested on a phone.
-
-## Branches
-
-- `main`: device-tested Build #24 code, with standalone packaging/docs changes.
-- `development`: future work, initially same commit as main.
-- `upstream`: historical official-U-Boot-based LVGL port from the original `u-boot-lvgl-upstream` branch; not a pristine upstream U-Boot mirror.
-- Imported historical refs are retained for provenance; `archive/kernel-build-main` preserves the original imported kernel-build main. They are not maintained build targets in this repository.
-
-## Sources and credits
-
-- [U-Boot](https://github.com/u-boot/u-boot/tree/904d52b8cc8ae5e7983fc2a328a1fde200702c93), Wolfgang Denk and upstream contributors, including Qualcomm and device maintainers.
-- [LVGL](https://github.com/lvgl/lvgl/tree/74d0a816a440eea53e030c4f1af842a94f7ce3d3), LVGL Kft and contributors.
-- Original QcomLT based experiments and [Pocketblue U-Boot builder](https://github.com/pocketblue/u-boot-builder) workflow reference; Linux device tree and drivers; DejaVu fonts.
-- [Original project history](https://github.com/s4lm6n/kernel-build/tree/u-boot-lvgl-phone-power), [previous README](docs/PROJECT-HISTORY.md), [EFI touch notes](EFI-TOUCH.md), [phone power notes](PHONE-POWER.md).
-
-See [license notices](LICENSES/README.md) and original per-file SPDX headers. No upstream ownership or endorsement is implied.
+This is a package backup, not a snapshot of the theme currently installed on Mobian. Any font, kernel-label or other manual changes made on the phone after installation are not included. No U-Boot build workflow runs on this branch.
